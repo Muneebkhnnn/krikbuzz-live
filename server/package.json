@@ -1,0 +1,19 @@
+{
+  "name": "krikbuzz-server",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/index.js",
+    "postinstall": "prisma generate",
+    "deploy:db": "prisma db push && node src/seed.js",
+    "setup": "prisma db push && node --env-file=.env src/seed.js",
+    "dev": "node --env-file=.env src/index.js",
+    "test": "node --test test/rules.test.js",
+    "smoke": "node test/smoke.mjs",
+    "check:ai": "node --env-file=.env src/check-ai.js"
+  },
+  "dependencies": {
+    "@prisma/client": "^6", "bcryptjs": "^2", "cors": "^2",
+    "express": "^5", "redis": "^4", "web-push": "^3", "jsonwebtoken": "^9", "ws": "^8", "prisma": "^6"
+  }
+}
