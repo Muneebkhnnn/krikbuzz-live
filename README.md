@@ -1,57 +1,147 @@
-# Krikbuzz Live: handoff notes
-**New chat:** upload this zip and say "Read README.md and continue from Next step". Update this file after every step.
+# Krikbuzz Live
 
-## Brief (graded by hidden tests; deadline under 3 days from 25 Dec 2026)
-Real-time cricket match centre, mobile-first.
-Contract:
-- GET /api/health -> {status:"ok"}
-- POST /api/auth/signup {email,password,name}, /login {email,password} -> {token,user}; Bearer auth
-- GET /api/matches; GET /api/matches/:id/balls?since=<seq> -> {balls}
-- WS /ws?matchId=&since=; ball messages have type "ball" and increasing integer seq
-- POST /api/matches/:id/predictions {innings,over,bucket: "0-5"|"6-10"|"11+"}
-- GET .../leaderboard; POST .../chat {text}; POST .../ask {question} -> {answer}
-- POST .../simulate (admin only)
+A mobile-first, real-time cricket match centre: live scoreboard and ball feed, over predictions with a leaderboard, moderated fan chat and "Ask the match".
 
-Mandatory: M1 auth, roles fan/admin enforced on server. M2 balls stored with seq; runs, wickets, overs (legal balls only), run rate. M3 fan-out under 1s; resync missed balls in order before live. M4 predict before over, locked at over start, one per fan per over, 10 right / 3 next bucket, live leaderboard. M5 chat, 5 msgs/10s, AI moderation (422). M6 (a) AI commentary line per ball from ball data only, never blocking the feed; (b) Ask answers from stored data only, never invents numbers, refuses otherwise. M7 responsive, loading/empty/error states, keyboard and screen reader basics.
-Good to have: G1 Redis pub/sub across 2 instances; G2 AI innings summary with 3 highlights.
-Bonus: wicket push notifications, offline PWA scorecard, voice Ask.
-Also required: always-live looping match id "demo", at least one ball every 3s.
+- Live app: `ADD VERCEL URL`
+- API: `ADD RENDER URL` (a free host may take about a minute to wake)
 
-## Decisions
-JavaScript (ESM). Express 5, plain ws (not Socket.IO), Postgres + Prisma 6, Gemini (REST, src/llm.js), Next.js frontend, Redis optional (REDIS_URL).
-Assumptions: overs are 1-based; "next bucket" means adjacent; each demo loop is a new `game`, seq never resets; admin comes from seed; any future over of the current game can be predicted; moderation falls back to a word list if both AI providers fail.
+## Test logins
+| Role | Email | Password |
+|---|---|---|
+| Fan | fan@krikbuzz.test | krikbuzz-fan-demo |
+| Admin | admin@krikbuzz.test | krikbuzz-admin-demo |
 
-## Code (server/src)
-index (app, match routes), auth, hub (WS + resync), simulator, predictions (scoring), routes (predictions, leaderboard, chat), llm, db, seed, insights.
-Extra: GET .../chat (last 50); WS also sends type "chat", "leaderboard" and "commentary" {seq, commentary}. GET .../summary?innings= (our own route, latest completed innings). Ask needs auth and returns stored-fact sentences (Gemini only picks them), current game only. Commentary: batches of 3, only while someone watches; background AI capped (Gemini 10/min, OpenRouter 20/day). Innings summary pushed as type "summary". Host: npm install; npm run deploy:db (once); npm start. Node 22+. AI (src/llm.js): Gemini first; on 429 use OpenRouter (openrouter/free) and retry Gemini after 60s. OpenRouter free cap: 20/min, 50/day (1000/day after $10 credits). Each ball has a `score` snapshot.
+These are public demo accounts. Admin can only advance the demo match.
 
-## Run
-docker compose up -d; cd server; cp .env.example .env; npm install; npm run setup; npm run dev
+## Setup
+Needs Node 22+ and Docker.
 
-## Status (26 Dec 2026)
-All features in the brief are written (M1-M7, G1, G2, push, offline scorecard, voice Ask).
+```bash
+docker compose up -d
+cd server
+cp .env.example .env    # set JWT_SECRET and at least one AI key
+npm install
+npm run setup           # tables, demo match, demo logins
+npm run dev             # API and WebSocket on :4000
+```
+In a second terminal:
+```bash
+cd client
+cp .env.local.example .env.local
+npm install
+npm run dev             # http://localhost:3000
+```
 
-Tested on 26 Dec with real Postgres and Redis on 2 instances, AI faked at the fetch call (no keys or AI network in the sandbox)
-- 38 end-to-end checks pass, including: viewer only on instance 2 still gets AI commentary, 429 falls back to OpenRouter, a ball at least every 3s while AI is slow.
-- Client: production build; headless Chromium at 360px (dev and prod) for feed, card, sign up, predict, chat, Ask and offline reload. Voice was checked earlier with a faked mic.
-- Tables, admin and demo match: created from the Prisma schema with the WASM engine + psql, then seeded with src/seed.js. Native Prisma binaries could not be downloaded, so `npm run setup` itself is still unproven.
+All settings are listed in [`server/.env.example`](server/.env.example) and [`client/.env.local.example`](client/.env.local.example). For a second instance, use the same database and Redis with `PORT=4001 SIMULATOR=off`.
 
-Fixed in this pass: Predict no longer offers a locked over during the last over of innings 2; Enter in the name field signs up instead of logging in. Added `npm run check:ai` and .gitignore.
+## Tests
+In `server`: `npm test` (answer and moderation rules), `npm run smoke` (API and WebSocket contract against a running server, set `API_URL` for another host), `npm run check:ai` (AI keys).
 
-## Left to do
-- [ ] **Next step (needs your machine):** docker compose up -d; cd server; cp .env.example .env and add GEMINI_API_KEY, OPENROUTER_API_KEY, JWT_SECRET, ADMIN_PASSWORD; npm install; npm run check:ai (both should say "works"); npm run setup; npm run dev; then the client. Paste any errors into the chat.
-- [ ] With real keys, check by eye: commentary reads well (lines without the batter or bowler name, or with made-up numbers, are replaced by plain ones), abusive Hinglish is blocked, Ask picks the right facts
-- [ ] Check on a real phone: layout, keyboard, microphone, wicket push delivery (needs VAPID keys and HTTPS)
-- [ ] Deploy: server on a host that does not sleep, Postgres, Redis (only needed for 2 instances), client with NEXT_PUBLIC_API_URL. Server: npm install; npm run deploy:db (once); npm start
-- [ ] Check submission instructions: live URL, repo, admin login
+## API
+Required: `GET /api/health`, `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/matches`, `GET /api/matches/:id/balls?since=`, `WS /ws?matchId=&since=`, `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`, `POST /api/matches/:id/chat`, `POST /api/matches/:id/ask`, `POST /api/matches/:id/simulate` (admin).
 
-Client: cd client; cp .env.local.example .env.local; npm install; npm run dev
-2nd instance: PORT=4001 SIMULATOR=off (same DB and REDIS_URL).
+Extra: `GET .../chat`, `GET .../summary`, `GET .../predictions/mine`, `POST .../push`, `GET /api/push/key`.
 
-## Testing
-In `server`: `npm test` runs the rule tests (answers, refusals, moderation). With the server running, `npm run smoke` checks the API and WebSocket contract (set `API_URL` for another host or a second instance).
+## Feature status (28 Dec 2026)
+| Item | Status |
+|---|---|
+| M1 Auth and roles | Done |
+| M2 Live feed and scoreboard | Done |
+| M3 Realtime and resync | Done. Local test: 1,000 sockets, under 200 ms |
+| M4 Predictions | Done. Only the next over is open |
+| M5 Chat, rate limit, moderation | Done. AI moderation tested with a fake provider |
+| M6a Commentary | Template line when AI is unavailable, over quota or nobody is watching |
+| M6b Ask | Done for supported question types; others are rephrased by AI or refused |
+| M7 Product quality | Done. 360 px and automated accessibility scan in headless Chromium |
+| G1 Two instances with Redis | Done |
+| G2 Innings summary | Done. AI wording not verified with a real model |
+| Offline scorecard | Tested in headless Chromium |
+| Wicket push, voice Ask | Built; not tested on a real device |
 
-## AI notes
-- Providers are tried in order: Groq, Gemini, OpenRouter. Any one key is enough, and `npm run check:ai` tests them.
-- Commentary needs one call per `AI_BATCH` balls, only while someone is watching. Free daily quotas run out within hours, so use a paid key for long sessions. Without AI, template lines keep the feed live.
-- Ask answers common questions from stored balls, refuses forecasts and off-match questions, and blocked words are rejected even when AI is down.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for design and trade-offs.
+
+## AI usage log
+**In the product** (Groq, Gemini or OpenRouter, tried in that order): ball commentary, rephrasing unusual questions, chat moderation and innings summaries. Scores and answers are calculated in code.
+
+**In development**
+| When | Tool | Work | Checks |
+|---|---|---|---|
+| 25–26 Dec | `Copilot` | Step-by-step build of API, hub, simulator and client from the brief | End-to-end checks with a faked AI provider |
+| 28 Dec | Claude (claude.ai) | UI redesign and animations, voice fix, Ask rules, moderation list, Groq support, tests, documents | Unit and contract tests, headless browser |
+
+# Krikbuzz Live
+
+A mobile-first, real-time cricket match centre: live scoreboard and ball feed, over predictions with a leaderboard, moderated fan chat and "Ask the match".
+
+- Live app: `ADD VERCEL URL`
+- API: `ADD RENDER URL` (a free host may take about a minute to wake)
+
+## Test logins
+| Role | Email | Password |
+|---|---|---|
+| Fan | fan@krikbuzz.test | krikbuzz-fan-demo |
+| Admin | admin@krikbuzz.test | krikbuzz-admin-demo |
+
+These are public demo accounts. Admin can only advance the demo match.
+
+## Setup
+Needs Node 22+ and Docker.
+
+```bash
+docker compose up -d
+cd server
+cp .env.example .env    # set JWT_SECRET and at least one AI key
+npm install
+npm run setup           # tables, demo match, demo logins
+npm run dev             # API and WebSocket on :4000
+```
+In a second terminal:
+```bash
+cd client
+cp .env.local.example .env.local
+npm install
+npm run dev             # http://localhost:3000
+```
+
+All settings are listed in [`server/.env.example`](server/.env.example) and [`client/.env.local.example`](client/.env.local.example). For a second instance, use the same database and Redis with `PORT=4001 SIMULATOR=off`.
+
+## Tests
+In `server`: `npm test` (answer and moderation rules), `npm run smoke` (API and WebSocket contract against a running server, set `API_URL` for another host), `npm run check:ai` (AI keys).
+
+## API
+Required: `GET /api/health`, `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/matches`, `GET /api/matches/:id/balls?since=`, `WS /ws?matchId=&since=`, `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`, `POST /api/matches/:id/chat`, `POST /api/matches/:id/ask`, `POST /api/matches/:id/simulate` (admin).
+
+Extra: `GET .../chat`, `GET .../summary`, `GET .../predictions/mine`, `POST .../push`, `GET /api/push/key`.
+
+## Feature status (28 Dec 2026)
+| Item | Status |
+|---|---|
+| M1 Auth and roles | Done |
+| M2 Live feed and scoreboard | Done |
+| M3 Realtime and resync | Done. Local test: 1,000 sockets, under 200 ms |
+| M4 Predictions | Done. Only the next over is open |
+| M5 Chat, rate limit, moderation | Done. AI moderation tested with a fake provider |
+| M6a Commentary | Template line when AI is unavailable, over quota or nobody is watching |
+| M6b Ask | Done for supported question types; others are rephrased by AI or refused |
+| M7 Product quality | Done. 360 px and automated accessibility scan in headless Chromium |
+| G1 Two instances with Redis | Done |
+| G2 Innings summary | Done. AI wording not verified with a real model |
+| Offline scorecard | Tested in headless Chromium |
+| Wicket push, voice Ask | Built; not tested on a real device |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for design and trade-offs.
+
+## AI usage log
+**In the product** (Groq, Gemini or OpenRouter, tried in that order): ball commentary, rephrasing unusual questions, chat moderation and innings summaries. Scores and answers are calculated in code.
+
+**In development**
+| When | Tool | Work | Checks |
+|---|---|---|---|
+| 25–26 Dec | `ADD TOOL NAME` | Step-by-step build of API, hub, simulator and client from the brief | End-to-end checks with a faked AI provider |
+| 28 Dec | Claude (claude.ai) | UI redesign, 3D pitch, leaderboard and result animations, voice fix; Ask refusals, AI rephrasing and two-player questions; next-over-only predictions; stronger moderation and Groq support; tests and documents | Unit and contract tests, headless browser |
+
+### My own part
+- Chose the stack (Next.js, Express, `ws`, Postgres with Prisma, Redis) and an AI setup that falls back between providers.
+- Ran the app locally and tested the live scoreboard and feed, predictions and leaderboard, "Ask the match" and voice.
+- Found and reported bugs: repeating voice answers, a prediction message that never cleared, "second highest" being read as "second innings", and "most number of balls" being refused.
+- Directed the changes: a more professional match-centre layout, the 3D pitch, a better leaderboard with animations, and a check of every requirement in the brief.
